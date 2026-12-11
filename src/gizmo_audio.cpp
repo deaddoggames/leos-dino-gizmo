@@ -92,10 +92,16 @@ void writeSilence(size_t frames) {
 
 bool tryPlaySdWav(const char *path) {
     if (!g_sdCardMounted || !path) return false;
+    uint32_t started = millis();
     if (!SD_MMC.exists(path)) return false;
 
     File f = SD_MMC.open(path, FILE_READ);
     if (!f) return false;
+    size_t fileSize = f.size();
+    if (fileSize < 12 || fileSize > 2 * 1024 * 1024) {
+        f.close();
+        return false;
+    }
 
     uint8_t hdr[12];
     if (f.read(hdr, 12) != 12 || memcmp(hdr, "RIFF", 4) != 0 || memcmp(hdr + 8, "WAVE", 4) != 0) {
@@ -111,12 +117,18 @@ bool tryPlaySdWav(const char *path) {
     bool foundData = false;
 
     while (f.available() >= 8) {
+        if (millis() - started >= 1500) {
+            f.close();
+            Serial.printf("SD WAV: read timed out: %s\n", path);
+            return false;
+        }
         uint8_t chHdr[8];
         if (f.read(chHdr, 8) != 8) break;
         uint32_t chunkLen = chHdr[4] | (chHdr[5] << 8) | (chHdr[6] << 16) | (chHdr[7] << 24);
         if (memcmp(chHdr, "fmt ", 4) == 0 && chunkLen >= 16) {
+            if (chunkLen > 1024) break;
             uint8_t fmt[16];
-            f.read(fmt, 16);
+            if (f.read(fmt, 16) != 16) break;
             audioFormat = fmt[0] | (fmt[1] << 8);
             numChannels = fmt[2] | (fmt[3] << 8);
             sampleRate = fmt[4] | (fmt[5] << 8) | (fmt[6] << 16) | (fmt[7] << 24);
@@ -132,7 +144,8 @@ bool tryPlaySdWav(const char *path) {
     }
 
     if (!foundData || audioFormat != 1 || bitsPerSample != 16 ||
-        (numChannels != 1 && numChannels != 2) || sampleRate != AUDIO_SAMPLE_RATE) {
+        (numChannels != 1 && numChannels != 2) || sampleRate != AUDIO_SAMPLE_RATE ||
+        dataSize > 2 * 1024 * 1024) {
         f.close();
         return false;
     }
@@ -142,6 +155,11 @@ bool tryPlaySdWav(const char *path) {
     uint32_t bytesRemaining = dataSize;
 
     while (bytesRemaining > 0 && !s_cancelRequested) {
+        if (millis() - started >= 1500) {
+            f.close();
+            Serial.printf("SD WAV: playback timed out: %s\n", path);
+            return false;
+        }
         size_t maxBytes = (numChannels == 1) ? (kChunkFrames * 2) : (kChunkFrames * 4);
         size_t toRead = bytesRemaining < maxBytes ? bytesRemaining : maxBytes;
         int got = f.read(reinterpret_cast<uint8_t *>(inBuf), toRead);

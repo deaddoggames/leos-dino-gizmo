@@ -81,6 +81,10 @@ std::vector<DinoEntry> s_dinosaurs;
 std::vector<char *> s_dinoOwnedStrings;
 lv_image_dsc_t s_dinoPngDsc = {};
 uint8_t *s_dinoPngData = nullptr;
+char s_sdStatusText[96] = "SD Card: checking...";
+volatile bool s_sdLoaderFinished = false;
+volatile bool s_sdUiRefreshPending = false;
+TaskHandle_t s_sdLoaderTask = nullptr;
 
 char *duplicateDinoString(const char *text) {
     if (!text) text = "";
@@ -118,34 +122,100 @@ const char *jsonString(const rapidjson::Value &object, const char *key, const ch
     return it != object.MemberEnd() && it->value.IsString() ? it->value.GetString() : fallback;
 }
 
-bool loadDinoDexFromSd() {
-    if (!g_sdCardMounted || !SD_MMC.exists("/dino/dex.json")) return false;
+uint8_t *readSdFileBounded(const char *path, size_t maxSize, uint32_t timeoutMs,
+                           size_t *outSize, char *statusText, size_t statusTextSize) {
+    if (!g_sdCardMounted || !path || !outSize) return nullptr;
+    *outSize = 0;
 
-    File file = SD_MMC.open("/dino/dex.json", FILE_READ);
-    if (!file) return false;
+    uint32_t started = millis();
+    if (!SD_MMC.exists(path)) {
+        snprintf(statusText, statusTextSize, "SD Card: file missing");
+        return nullptr;
+    }
+
+    File file = SD_MMC.open(path, FILE_READ);
+    if (!file) {
+        snprintf(statusText, statusTextSize, "SD Card: file open failed");
+        return nullptr;
+    }
+
     size_t size = file.size();
-    if (size == 0 || size > 128 * 1024) {
+    if (size == 0 || size > maxSize) {
         file.close();
+        snprintf(statusText, statusTextSize,
+                 "SD Card: invalid file size (%u bytes)", static_cast<unsigned>(size));
+        return nullptr;
+    }
+
+    uint8_t *data = static_cast<uint8_t *>(
+        heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!data) {
+        data = static_cast<uint8_t *>(heap_caps_malloc(size, MALLOC_CAP_8BIT));
+    }
+    if (!data) {
+        file.close();
+        snprintf(statusText, statusTextSize, "SD Card: out of memory");
+        return nullptr;
+    }
+
+    size_t offset = 0;
+    while (offset < size) {
+        if (millis() - started >= timeoutMs) {
+            heap_caps_free(data);
+            file.close();
+            snprintf(statusText, statusTextSize, "SD Card: read timed out");
+            return nullptr;
+        }
+
+        size_t remaining = size - offset;
+        size_t chunk = remaining > 512 ? 512 : remaining;
+        int got = file.read(data + offset, chunk);
+        if (got <= 0) {
+            heap_caps_free(data);
+            file.close();
+            snprintf(statusText, statusTextSize, "SD Card: read failed");
+            return nullptr;
+        }
+        offset += static_cast<size_t>(got);
+    }
+
+    file.close();
+    *outSize = size;
+    return data;
+}
+
+bool loadDinoDexFromSd() {
+    if (!g_sdCardMounted) {
+        snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+                 "SD Card: none (built-in data)");
         return false;
     }
+
+    size_t size = 0;
+    char *jsonData = reinterpret_cast<char *>(
+        readSdFileBounded("/dino/dex.json", 128 * 1024, 1500,
+                          &size, s_sdStatusText, sizeof(s_sdStatusText)));
+    if (!jsonData) return false;
 
     char *json = static_cast<char *>(heap_caps_malloc(size + 1, MALLOC_CAP_8BIT));
     if (!json) {
-        file.close();
+        heap_caps_free(jsonData);
+        snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+                 "SD Card: out of memory");
         return false;
     }
-    size_t read = file.read(reinterpret_cast<uint8_t *>(json), size);
-    file.close();
-    json[read] = '\0';
-    if (read != size) {
-        heap_caps_free(json);
-        return false;
-    }
+    memcpy(json, jsonData, size);
+    heap_caps_free(jsonData);
+    json[size] = '\0';
 
     rapidjson::Document doc;
     doc.Parse(json);
     heap_caps_free(json);
-    if (doc.HasParseError()) return false;
+    if (doc.HasParseError()) {
+        snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+                 "SD Card: dex.json parse failed");
+        return false;
+    }
 
     const rapidjson::Value *dinosaurs = nullptr;
     if (doc.IsObject() && doc.HasMember("dinosaurs") && doc["dinosaurs"].IsArray()) {
@@ -155,11 +225,20 @@ bool loadDinoDexFromSd() {
     } else if (doc.IsArray()) {
         dinosaurs = &doc;
     }
-    if (!dinosaurs) return false;
+    if (!dinosaurs) {
+        snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+                 "SD Card: dex.json has no dinosaur list");
+        return false;
+    }
 
     std::vector<DinoEntry> loaded;
+    if (dinosaurs->Size() > 64) {
+        snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+                 "SD Card: dinosaur list exceeds 64 entries");
+        return false;
+    }
     loaded.reserve(dinosaurs->Size());
-    for (rapidjson::SizeType i = 0; i < dinosaurs->Size(); ++i) {
+    for (rapidjson::SizeType i = 0; i < dinosaurs->Size() && i < 64; ++i) {
         const rapidjson::Value &v = (*dinosaurs)[i];
         if (!v.IsObject()) continue;
         rapidjson::Value empty;
@@ -181,10 +260,68 @@ bool loadDinoDexFromSd() {
         loaded.push_back(entry);
     }
 
-    if (loaded.empty()) return false;
+    if (loaded.empty()) {
+        snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+                 "SD Card: no valid dinosaur entries");
+        return false;
+    }
     s_dinosaurs.swap(loaded);
+    snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+             "SD Card: OK - %u dinosaurs loaded",
+             static_cast<unsigned>(s_dinosaurs.size()));
     Serial.printf("Dino-Dex: loaded %u entries from SD card\n", static_cast<unsigned>(s_dinosaurs.size()));
     return true;
+}
+
+void sdLoaderTask(void *param) {
+    (void)param;
+    if (!loadDinoDexFromSd()) {
+        Serial.println("Dino-Dex: using built-in dinosaur data");
+    }
+    s_sdLoaderFinished = true;
+    s_sdUiRefreshPending = true;
+    s_sdLoaderTask = nullptr;
+    vTaskDelete(nullptr);
+}
+
+void sdLoaderSupervisorTask(void *param) {
+    (void)param;
+    uint32_t started = millis();
+    while (!s_sdLoaderFinished && millis() - started < 3000) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+
+    if (!s_sdLoaderFinished) {
+        if (s_sdLoaderTask) vTaskDelete(s_sdLoaderTask);
+        s_sdLoaderTask = nullptr;
+        g_sdCardMounted = false;
+        snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+                 "SD Card: operation timed out");
+        s_dinosaurs.clear();
+        s_sdLoaderFinished = true;
+        s_sdUiRefreshPending = true;
+        Serial.println("Dino-Dex: SD operation timed out; using built-in data");
+    }
+    vTaskDelete(nullptr);
+}
+
+void startSdLoaderTasks() {
+    s_sdLoaderFinished = false;
+    s_sdUiRefreshPending = false;
+    if (!g_sdCardMounted) {
+        snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+                 "SD Card: none (built-in data)");
+        s_sdLoaderFinished = true;
+        s_sdUiRefreshPending = true;
+        return;
+    }
+
+    snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+             "SD Card: loading...");
+    xTaskCreatePinnedToCore(sdLoaderTask, "sd_dino_loader", 8192,
+                            nullptr, 1, &s_sdLoaderTask, 1);
+    xTaskCreatePinnedToCore(sdLoaderSupervisorTask, "sd_loader_watch",
+                            4096, nullptr, 1, nullptr, 1);
 }
 
 size_t dinoCount() { return s_dinosaurs.empty() ? kDinoCount : s_dinosaurs.size(); }
@@ -257,21 +394,12 @@ void updateDinoCard() {
 
     char imagePath[64];
     snprintf(imagePath, sizeof(imagePath), "/dino/%s.png", d.id);
-    if (g_sdCardMounted && SD_MMC.exists(imagePath)) {
-        File imageFile = SD_MMC.open(imagePath, FILE_READ);
-        size_t imageSize = imageFile ? imageFile.size() : 0;
-        uint8_t *imageData = nullptr;
-        if (imageFile && imageSize > 8 && imageSize <= 512 * 1024) {
-            imageData = static_cast<uint8_t *>(heap_caps_malloc(imageSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-            if (imageData) {
-                size_t bytesRead = imageFile.read(imageData, imageSize);
-                if (bytesRead != imageSize) {
-                    heap_caps_free(imageData);
-                    imageData = nullptr;
-                }
-            }
-        }
-        imageFile.close();
+    if (g_sdCardMounted) {
+        size_t imageSize = 0;
+        char imageStatus[96] = {};
+        uint8_t *imageData = readSdFileBounded(
+            imagePath, 512 * 1024, 750,
+            &imageSize, imageStatus, sizeof(imageStatus));
 
         if (imageData) {
             if (s_dinoPngData) heap_caps_free(s_dinoPngData);
@@ -306,7 +434,12 @@ void updateDinoCard() {
     lv_obj_set_style_border_color(s_roarBtn, lv_color_hex(d.accentHex), 0);
     lv_obj_set_style_bg_color(s_scanBar, lv_color_hex(d.accentHex), LV_PART_INDICATOR);
     lv_bar_set_value(s_scanBar, 100, LV_ANIM_OFF);
-    lv_label_set_text(s_scanStatusLabel, "TARGET LOCKED - TAP ROAR OR SHAKE!");
+    if (strstr(s_sdStatusText, "OK -") == nullptr &&
+        strstr(s_sdStatusText, "checking") == nullptr) {
+        lv_label_set_text(s_scanStatusLabel, s_sdStatusText);
+    } else {
+        lv_label_set_text(s_scanStatusLabel, "TARGET LOCKED - TAP ROAR OR SHAKE!");
+    }
     lv_obj_set_style_text_color(s_scanStatusLabel, lv_color_hex(d.accentHex), 0);
 }
 
@@ -1051,8 +1184,9 @@ void buildSettingsTab(lv_obj_t *parent) {
 void gizmoUiInit(const GizmoSettings &initialSettings, const GizmoCallbacks &callbacks) {
     s_settings = initialSettings;
     s_cb = callbacks;
-    if (!loadDinoDexFromSd()) {
-        Serial.println("Dino-Dex: using built-in dinosaur data");
+    if (!g_sdCardMounted) {
+        snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+                 "SD Card: none (built-in data)");
     }
 
     s_root = lv_screen_active();
@@ -1080,6 +1214,7 @@ void gizmoUiInit(const GizmoSettings &initialSettings, const GizmoCallbacks &cal
     buildSettingsTab(s_tabContainers[3]);
 
     gizmoUiSwitchTab(GizmoTab::WATCH);
+    startSdLoaderTasks();
 }
 
 void gizmoUiSwitchTab(GizmoTab tab) {
@@ -1129,6 +1264,10 @@ void gizmoUiHandleShake(const GizmoTelemetry &telemetry, const GizmoSettings &se
 void gizmoUiUpdate(const GizmoTelemetry &t, const GizmoSettings &settings) {
     (void)settings;
     s_lastTelemetry = t;
+    if (s_sdUiRefreshPending) {
+        s_sdUiRefreshPending = false;
+        updateDinoCard();
+    }
 
     static const char *kDays[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
     static const char *kMons[13] = {"", "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
@@ -1184,12 +1323,13 @@ void gizmoUiUpdate(const GizmoTelemetry &t, const GizmoSettings &settings) {
         char hwBuf[160];
         snprintf(hwBuf, sizeof(hwBuf),
                  "Batt: %dmV (%d%%) | IMU: %s (%.2fg)\n"
-                 "RTC: %s | SD Card: %s\n"
+                 "RTC: %s | %s\n"
                  "SD Audio: Put 16kHz WAVs in /dino/ & /sfx/",
                  t.batteryMv, t.batteryPercent,
                  t.imuReady ? "OK" : "ERR", t.accelMag,
                  t.rtcReady ? "OK" : "ERR",
-                 t.sdReady ? "MOUNTED" : "NONE (Built-in Synth)");
+                 s_sdStatusText[0] ? s_sdStatusText :
+                 (t.sdReady ? "SD Card: mounted" : "SD Card: none"));
         lv_label_set_text(s_hwInfoLabel, hwBuf);
     }
 }

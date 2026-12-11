@@ -392,7 +392,7 @@ void setup() {
 
     // 7. Optional MicroSD card
     SD_MMC.setPins(SDMMC_CLK, SDMMC_CMD, SDMMC_DATA);
-    g_sdCardMounted = SD_MMC.begin("/sdcard", true);
+    g_sdCardMounted = SD_MMC.begin("/sdcard", true, false);
     s_telemetry.sdReady = g_sdCardMounted;
 
     // 8. Audio (ES8311 + I2S)
