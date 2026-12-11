@@ -63,6 +63,8 @@ uint32_t s_lastShakeMs = 0;
 uint32_t s_lastStepMs = 0;
 uint32_t s_pulseRestoreMs = 0;
 uint32_t s_lastPwrKeyMs = 0;
+uint32_t s_pwrWakeGuardUntil = 0;
+uint32_t s_wakeGraceUntil = 0;
 bool s_pulseActive = false;
 bool s_stepArmed = true;
 
@@ -75,7 +77,10 @@ uint32_t lvTickCb() {
 }
 
 void wakeDisplay() {
-    s_lastActivityMs = millis();
+    uint32_t now = millis();
+    s_lastActivityMs = now;
+    s_pwrWakeGuardUntil = now + 1500;
+    s_wakeGraceUntil = now + 5000;
     if (s_displayAsleep) {
         s_displayAsleep = false;
         s_gfx->displayOn();
@@ -214,6 +219,9 @@ void cbPowerOff() {
     s_gfx->displayOff();
     s_gfx->setBrightness(0);
     if (s_telemetry.pmuReady) {
+        s_power.enableWakeup();
+        s_power.wakeupControl(XPOWERS_AXP2101_WAKEUP_PWROK_TO_LOW, true);
+        s_power.wakeupControl(XPOWERS_AXP2101_WAKEUP_IRQ_PIN_TO_LOW, true);
         s_power.shutdown();
     }
     delay(100);
@@ -272,15 +280,11 @@ void pollSensorsAndTelemetry() {
         s_power.getIrqStatus();
         if (s_power.isPekeyShortPressIrq()) {
             s_power.clearIrqStatus();
-            if (now - s_lastPwrKeyMs >= 500) {
+            if (now >= s_pwrWakeGuardUntil && now - s_lastPwrKeyMs >= 1500) {
                 s_lastPwrKeyMs = now;
+                s_pwrWakeGuardUntil = now + 1500;
                 if (s_displayAsleep) {
                     wakeDisplay();
-                } else if (gizmoUiGetActiveTab() != GizmoTab::WATCH) {
-                    gizmoAudioPlay(SoundId::UI_BEEP);
-                    gizmoUiSwitchTab(GizmoTab::WATCH);
-                } else {
-                    sleepDisplay();
                 }
             }
         }
@@ -326,7 +330,9 @@ void pollSensorsAndTelemetry() {
 
     // Auto-sleep timer
     uint32_t timeoutMs = getSleepTimeoutMs(gizmoUiGetSettings().sleepTimeoutIdx);
-    if (!s_displayAsleep && timeoutMs > 0 && (now - s_lastActivityMs > timeoutMs)) {
+    if (!s_displayAsleep && timeoutMs > 0 &&
+        now >= s_wakeGraceUntil &&
+        (now - s_lastActivityMs > timeoutMs)) {
         sleepDisplay();
     }
 }
@@ -365,6 +371,9 @@ void setup() {
         s_telemetry.pmuReady = true;
         s_power.setPowerKeyPressOnTime(XPOWERS_POWERON_128MS);
         s_power.setPowerKeyPressOffTime(XPOWERS_POWEROFF_4S);
+        s_power.enableWakeup();
+        s_power.wakeupControl(XPOWERS_AXP2101_WAKEUP_PWROK_TO_LOW, true);
+        s_power.wakeupControl(XPOWERS_AXP2101_WAKEUP_IRQ_PIN_TO_LOW, true);
         s_power.disableTSPinMeasure();
         s_power.disableIRQ(XPOWERS_AXP2101_ALL_IRQ);
         s_power.setChargeTargetVoltage(XPOWERS_AXP2101_CHG_VOL_4V2);
