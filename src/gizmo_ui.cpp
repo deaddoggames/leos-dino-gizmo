@@ -1,5 +1,6 @@
 #include "gizmo_ui.h"
 #include "gizmo_audio.h"
+#include "gizmo_sd.h"
 
 #include <stdio.h>
 #include <math.h>
@@ -126,16 +127,22 @@ uint8_t *readSdFileBounded(const char *path, size_t maxSize, uint32_t timeoutMs,
                            size_t *outSize, char *statusText, size_t statusTextSize) {
     if (!g_sdCardMounted || !path || !outSize) return nullptr;
     *outSize = 0;
+    if (!gizmoSdLock(timeoutMs)) {
+        snprintf(statusText, statusTextSize, "SD Card: bus busy");
+        return nullptr;
+    }
 
     uint32_t started = millis();
     if (!SD_MMC.exists(path)) {
         snprintf(statusText, statusTextSize, "SD Card: file missing");
+        gizmoSdUnlock();
         return nullptr;
     }
 
     File file = SD_MMC.open(path, FILE_READ);
     if (!file) {
         snprintf(statusText, statusTextSize, "SD Card: file open failed");
+        gizmoSdUnlock();
         return nullptr;
     }
 
@@ -144,6 +151,7 @@ uint8_t *readSdFileBounded(const char *path, size_t maxSize, uint32_t timeoutMs,
         file.close();
         snprintf(statusText, statusTextSize,
                  "SD Card: invalid file size (%u bytes)", static_cast<unsigned>(size));
+        gizmoSdUnlock();
         return nullptr;
     }
 
@@ -155,6 +163,7 @@ uint8_t *readSdFileBounded(const char *path, size_t maxSize, uint32_t timeoutMs,
     if (!data) {
         file.close();
         snprintf(statusText, statusTextSize, "SD Card: out of memory");
+        gizmoSdUnlock();
         return nullptr;
     }
 
@@ -164,6 +173,7 @@ uint8_t *readSdFileBounded(const char *path, size_t maxSize, uint32_t timeoutMs,
             heap_caps_free(data);
             file.close();
             snprintf(statusText, statusTextSize, "SD Card: read timed out");
+            gizmoSdUnlock();
             return nullptr;
         }
 
@@ -174,12 +184,14 @@ uint8_t *readSdFileBounded(const char *path, size_t maxSize, uint32_t timeoutMs,
             heap_caps_free(data);
             file.close();
             snprintf(statusText, statusTextSize, "SD Card: read failed");
+            gizmoSdUnlock();
             return nullptr;
         }
         offset += static_cast<size_t>(got);
     }
 
     file.close();
+    gizmoSdUnlock();
     *outSize = size;
     return data;
 }
@@ -292,8 +304,6 @@ void sdLoaderSupervisorTask(void *param) {
     }
 
     if (!s_sdLoaderFinished) {
-        if (s_sdLoaderTask) vTaskDelete(s_sdLoaderTask);
-        s_sdLoaderTask = nullptr;
         g_sdCardMounted = false;
         snprintf(s_sdStatusText, sizeof(s_sdStatusText),
                  "SD Card: operation timed out");
@@ -638,6 +648,24 @@ void onSleepCycleClick(lv_event_t *e) {
     gizmoAudioPlay(SoundId::UI_BEEP);
 }
 
+void onRetrySdClick(lv_event_t *e) {
+    (void)e;
+    snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+             "SD Card: retrying...");
+    lv_label_set_text(s_hwInfoLabel, s_sdStatusText);
+    g_sdCardMounted = gizmoSdRetry();
+    if (g_sdCardMounted) {
+        Serial.println("SD Card: retry mounted");
+        startSdLoaderTasks();
+    } else {
+        snprintf(s_sdStatusText, sizeof(s_sdStatusText),
+                 "SD Card: retry failed");
+        lv_label_set_text(s_hwInfoLabel, s_sdStatusText);
+        Serial.println("SD Card: retry failed");
+    }
+    gizmoAudioPlay(SoundId::UI_BEEP);
+}
+
 void onPowerOffClick(lv_event_t *e) {
     (void)e;
     if (!s_powerOffConfirmed) {
@@ -714,7 +742,7 @@ void buildTopBar() {
     lv_label_set_text(s_topBadge, "LEO'S GIZMO");
     lv_obj_set_style_text_font(s_topBadge, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_topBadge, lv_color_hex(COL_GIZMO_CYAN), 0);
-    lv_obj_align(s_topBadge, LV_ALIGN_LEFT_MID, 36, 0);
+    lv_obj_align(s_topBadge, LV_ALIGN_LEFT_MID, 56, 0);
 
     s_topTime = lv_label_create(bar);
     lv_label_set_text(s_topTime, "12:00");
@@ -725,7 +753,7 @@ void buildTopBar() {
 
     s_muteBtn = lv_button_create(bar);
     lv_obj_set_size(s_muteBtn, 36, 30);
-    lv_obj_align(s_muteBtn, LV_ALIGN_RIGHT_MID, -82, 0);
+    lv_obj_align(s_muteBtn, LV_ALIGN_RIGHT_MID, -102, 0);
     lv_obj_set_style_bg_color(s_muteBtn, lv_color_hex(COL_PANEL_CARD), 0);
     lv_obj_set_style_border_width(s_muteBtn, 1, 0);
     lv_obj_set_style_radius(s_muteBtn, 8, 0);
@@ -741,7 +769,7 @@ void buildTopBar() {
     lv_label_set_text(s_battLabel, "100%");
     lv_obj_set_style_text_font(s_battLabel, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_battLabel, lv_color_hex(COL_DINO_GREEN), 0);
-    lv_obj_align(s_battLabel, LV_ALIGN_RIGHT_MID, -36, 0);
+    lv_obj_align(s_battLabel, LV_ALIGN_RIGHT_MID, -56, 0);
 }
 
 void buildDock() {
@@ -1172,7 +1200,12 @@ void buildSettingsTab(lv_obj_t *parent) {
     lv_label_set_text(s_hwInfoLabel, "Checking Gizmo sensors...");
     lv_obj_set_style_text_font(s_hwInfoLabel, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(s_hwInfoLabel, lv_color_hex(COL_TEXT_DIM), 0);
-    lv_obj_align(s_hwInfoLabel, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_align(s_hwInfoLabel, LV_ALIGN_TOP_LEFT, 0, -4);
+
+    lv_obj_t *retrySdBtn = makeGizmoButton(hCard, 92, 28, COL_PANEL_CARD,
+                                           COL_GIZMO_TEAL, "RETRY SD",
+                                           &lv_font_montserrat_12, onRetrySdClick);
+    lv_obj_align(retrySdBtn, LV_ALIGN_BOTTOM_RIGHT, -2, -2);
 
     lv_obj_t *powerOffBtn = makeGizmoButton(list, 368, 52, 0x2E1115, COL_ALERT_CORAL,
                                             "POWER OFF", &lv_font_montserrat_18, onPowerOffClick);
@@ -1180,6 +1213,10 @@ void buildSettingsTab(lv_obj_t *parent) {
 }
 
 } // namespace
+
+void gizmoUiStartSdLoad() {
+    startSdLoaderTasks();
+}
 
 void gizmoUiInit(const GizmoSettings &initialSettings, const GizmoCallbacks &callbacks) {
     s_settings = initialSettings;
@@ -1214,7 +1251,6 @@ void gizmoUiInit(const GizmoSettings &initialSettings, const GizmoCallbacks &cal
     buildSettingsTab(s_tabContainers[3]);
 
     gizmoUiSwitchTab(GizmoTab::WATCH);
-    startSdLoaderTasks();
 }
 
 void gizmoUiSwitchTab(GizmoTab tab) {

@@ -15,6 +15,7 @@ struct GizmoCallbacks {
 
 void gizmoUiInit(const GizmoSettings &initialSettings, const GizmoCallbacks &callbacks);
 void gizmoUiUpdate(const GizmoTelemetry &telemetry, const GizmoSettings &settings);
+void gizmoUiStartSdLoad();
 
 void gizmoUiSwitchTab(GizmoTab tab);
 GizmoTab gizmoUiGetActiveTab();

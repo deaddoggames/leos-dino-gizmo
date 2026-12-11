@@ -1,5 +1,6 @@
 #include "gizmo_audio.h"
 #include "gizmo_config.h"
+#include "gizmo_sd.h"
 
 #include <Wire.h>
 #include <ESP_I2S.h>
@@ -26,6 +27,18 @@ extern volatile bool g_sdCardMounted;
 namespace {
 
 constexpr size_t kChunkFrames = 256; // 16 ms @ 16 kHz
+
+class SdAccessGuard {
+public:
+    explicit SdAccessGuard(uint32_t timeoutMs)
+        : locked(gizmoSdLock(timeoutMs)) {}
+    ~SdAccessGuard() {
+        if (locked) gizmoSdUnlock();
+    }
+    bool ok() const { return locked; }
+private:
+    bool locked;
+};
 
 inline float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -92,6 +105,8 @@ void writeSilence(size_t frames) {
 
 bool tryPlaySdWav(const char *path) {
     if (!g_sdCardMounted || !path) return false;
+    SdAccessGuard sdGuard(1500);
+    if (!sdGuard.ok()) return false;
     uint32_t started = millis();
     if (!SD_MMC.exists(path)) return false;
 

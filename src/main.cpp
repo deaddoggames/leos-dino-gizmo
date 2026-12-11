@@ -16,6 +16,7 @@
 #include "gizmo_config.h"
 #include "gizmo_audio.h"
 #include "gizmo_ui.h"
+#include "gizmo_sd.h"
 
 volatile bool g_sdCardMounted = false;
 
@@ -61,6 +62,7 @@ uint32_t s_lastImuReadMs = 0;
 uint32_t s_lastShakeMs = 0;
 uint32_t s_lastStepMs = 0;
 uint32_t s_pulseRestoreMs = 0;
+uint32_t s_lastPwrKeyMs = 0;
 bool s_pulseActive = false;
 bool s_stepArmed = true;
 
@@ -270,14 +272,20 @@ void pollSensorsAndTelemetry() {
         s_power.getIrqStatus();
         if (s_power.isPekeyShortPressIrq()) {
             s_power.clearIrqStatus();
-            if (s_displayAsleep) {
-                wakeDisplay();
-            } else if (gizmoUiGetActiveTab() != GizmoTab::WATCH) {
-                gizmoAudioPlay(SoundId::UI_BEEP);
-                gizmoUiSwitchTab(GizmoTab::WATCH);
-            } else {
-                sleepDisplay();
+            if (now - s_lastPwrKeyMs >= 500) {
+                s_lastPwrKeyMs = now;
+                if (s_displayAsleep) {
+                    wakeDisplay();
+                } else if (gizmoUiGetActiveTab() != GizmoTab::WATCH) {
+                    gizmoAudioPlay(SoundId::UI_BEEP);
+                    gizmoUiSwitchTab(GizmoTab::WATCH);
+                } else {
+                    sleepDisplay();
+                }
             }
+        }
+        if (s_power.isPekeyLongPressIrq()) {
+            s_power.clearIrqStatus();
         }
     }
 
@@ -355,6 +363,8 @@ void setup() {
     // 4. Power Management (AXP2101)
     if (s_power.begin(Wire, AXP2101_SLAVE_ADDRESS, IIC_SDA, IIC_SCL)) {
         s_telemetry.pmuReady = true;
+        s_power.setPowerKeyPressOnTime(XPOWERS_POWERON_128MS);
+        s_power.setPowerKeyPressOffTime(XPOWERS_POWEROFF_4S);
         s_power.disableTSPinMeasure();
         s_power.disableIRQ(XPOWERS_AXP2101_ALL_IRQ);
         s_power.setChargeTargetVoltage(XPOWERS_AXP2101_CHG_VOL_4V2);
@@ -391,8 +401,14 @@ void setup() {
     }
 
     // 7. Optional MicroSD card
+    gizmoSdInitMutex();
     SD_MMC.setPins(SDMMC_CLK, SDMMC_CMD, SDMMC_DATA);
-    g_sdCardMounted = SD_MMC.begin("/sdcard", true, false);
+    if (gizmoSdLock(1500)) {
+        g_sdCardMounted = SD_MMC.begin("/sdcard", true, false);
+        gizmoSdUnlock();
+    } else {
+        g_sdCardMounted = false;
+    }
     s_telemetry.sdReady = g_sdCardMounted;
 
     // 8. Audio (ES8311 + I2S)
@@ -441,8 +457,9 @@ void setup() {
     gizmoUiInit(s_settings, cbs);
 
     s_lastActivityMs = millis();
-    gizmoAudioPlay(SoundId::BOOT_CHIME);
     Serial.println("Leo's Dino Adventures Gizmo ready!");
+    gizmoUiStartSdLoad();
+    gizmoAudioPlay(SoundId::BOOT_CHIME);
 }
 
 void loop() {
