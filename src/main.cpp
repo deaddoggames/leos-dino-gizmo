@@ -468,7 +468,6 @@ void setup() {
     s_lastActivityMs = millis();
     Serial.println("Leo's Dino Adventures Gizmo ready!");
     gizmoUiStartSdLoad();
-    gizmoAudioPlay(SoundId::BOOT_CHIME);
 }
 
 void loop() {

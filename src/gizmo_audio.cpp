@@ -160,7 +160,7 @@ bool tryPlaySdWav(const char *path) {
 
     if (!foundData || audioFormat != 1 || bitsPerSample != 16 ||
         (numChannels != 1 && numChannels != 2) || sampleRate != AUDIO_SAMPLE_RATE ||
-        dataSize > 2 * 1024 * 1024) {
+        dataSize == 0 || dataSize > 2 * 1024 * 1024) {
         f.close();
         return false;
     }
@@ -168,17 +168,22 @@ bool tryPlaySdWav(const char *path) {
     int16_t inBuf[kChunkFrames * 2];
     int16_t outBuf[kChunkFrames * 2];
     uint32_t bytesRemaining = dataSize;
+    bool playbackStarted = false;
 
     while (bytesRemaining > 0 && !s_cancelRequested) {
         if (millis() - started >= 1500) {
             f.close();
             Serial.printf("SD WAV: playback timed out: %s\n", path);
-            return false;
+            return playbackStarted;
         }
         size_t maxBytes = (numChannels == 1) ? (kChunkFrames * 2) : (kChunkFrames * 4);
         size_t toRead = bytesRemaining < maxBytes ? bytesRemaining : maxBytes;
         int got = f.read(reinterpret_cast<uint8_t *>(inBuf), toRead);
-        if (got <= 0) break;
+        if (got <= 0) {
+            f.close();
+            return playbackStarted;
+        }
+        playbackStarted = true;
         bytesRemaining -= got;
 
         size_t frames = got / (numChannels * sizeof(int16_t));
@@ -195,7 +200,8 @@ bool tryPlaySdWav(const char *path) {
     }
 
     f.close();
-    return true;
+    if (s_cancelRequested) return playbackStarted;
+    return bytesRemaining == 0;
 }
 
 void synthesizeSound(SoundId id) {
@@ -417,7 +423,7 @@ void audioTask(void *param) {
             digitalWrite(AUDIO_PA_EN, HIGH);
             writeSilence(160); // 10ms wake settle
             if (!tryPlaySdWav(soundToSdPath(id))) {
-                synthesizeSound(id);
+                if (!s_cancelRequested) synthesizeSound(id);
             }
             writeSilence(320); // 20ms tail fade
             digitalWrite(AUDIO_PA_EN, LOW);
