@@ -1,0 +1,100 @@
+{
+  "dinosaurs": [
+    {
+      "id": "trex",
+      "name": "Tyrannosaurus Rex",
+      "nickname": "Tyrant Lizard King",
+      "era": "Late Cretaceous (68 MYA)",
+      "diet": "Carnivore",
+      "size": "12m long | 4m tall",
+      "fact": "Its jaw bite was strong enough to crush solid bone.",
+      "accent": "#FF5252",
+      "badge": "#2E1115",
+      "sound": "trex"
+    },
+    {
+      "id": "triceratops",
+      "name": "Triceratops",
+      "nickname": "Three-Horned Face",
+      "era": "Late Cretaceous (68 MYA)",
+      "diet": "Herbivore",
+      "size": "9m long | 3m tall",
+      "fact": "It had three sharp horns and a huge bony frill.",
+      "accent": "#FFB300",
+      "badge": "#2B2009",
+      "sound": "triceratops"
+    },
+    {
+      "id": "diplodocus",
+      "name": "Diplodocus",
+      "nickname": "Double Beam Giant",
+      "era": "Late Jurassic (154 MYA)",
+      "diet": "Herbivore",
+      "size": "26m long | 5m tall",
+      "fact": "Its whip-like tail could move faster than sound.",
+      "accent": "#2EE56B",
+      "badge": "#0C2A1A",
+      "sound": "diplodocus"
+    },
+    {
+      "id": "stegosaurus",
+      "name": "Stegosaurus",
+      "nickname": "Roofed Lizard",
+      "era": "Late Jurassic (150 MYA)",
+      "diet": "Herbivore",
+      "size": "9m long | 4m tall",
+      "fact": "It had 17 bony plates along its back.",
+      "accent": "#40C4FF",
+      "badge": "#0D2433",
+      "sound": "stegosaurus"
+    },
+    {
+      "id": "raptor",
+      "name": "Velociraptor",
+      "nickname": "Swift Thief",
+      "era": "Late Cretaceous (75 MYA)",
+      "diet": "Carnivore",
+      "size": "2m long | Feathered",
+      "fact": "It hunted swiftly with curved sickle claws.",
+      "accent": "#FF8A65",
+      "badge": "#2E1912",
+      "sound": "raptor"
+    },
+    {
+      "id": "pteranodon",
+      "name": "Pteranodon",
+      "nickname": "Winged & Toothless",
+      "era": "Late Cretaceous (86 MYA)",
+      "diet": "Piscivore (Fish)",
+      "size": "7m wingspan",
+      "fact": "It was a flying reptile that scooped fish from prehistoric seas.",
+      "accent": "#B388FF",
+      "badge": "#201536",
+      "sound": "pteranodon"
+    },
+    {
+      "id": "ankylosaurus",
+      "name": "Ankylosaurus",
+      "nickname": "Armoured Tank",
+      "era": "Late Cretaceous (68 MYA)",
+      "diet": "Herbivore",
+      "size": "8m long | Armoured",
+      "fact": "It had a heavy bone club at the end of its tail.",
+      "accent": "#FFD54F",
+      "badge": "#2A230D",
+      "sound": "ankylosaurus"
+    },
+    {
+      "id": "spinosaurus",
+      "name": "Spinosaurus",
+      "nickname": "Spine Lizard",
+      "era": "Mid Cretaceous (99 MYA)",
+      "diet": "Carnivore / Fish",
+      "size": "15m long | Sail-back",
+      "fact": "It swam through ancient rivers hunting giant fish.",
+      "accent": "#00E5FF",
+      "badge": "#08262E",
+      "sound": "spinosaurus"
+    }
+  ]
+}
