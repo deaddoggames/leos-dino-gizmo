@@ -56,6 +56,10 @@ Place a JSON array at `/dino/dex.json` (or an object containing a `dinosaurs` or
 
 Put the matching transparent PNG at `/dino/<id>.png`, for example `/dino/trex.png`. PNGs are displayed inside the Dino-Dex crest and scaled to fit. If `/dino/dex.json` is missing or invalid, the built-in Dino-Dex is used automatically.
 
+Put a matching full-screen GIF at `/dino/<id>.gif`, for example `/dino/trex.gif`. When Scan is tapped for that dinosaur, the GIF is displayed over the entire screen and plays once. Tap the GIF to skip it. If the GIF is missing or invalid, the existing scan animation is used.
+
+Example GIFs are provided in [`sdcard/dino/`](./sdcard/dino). Copy one of them to `/dino/<id>.gif` to test the feature.
+
 ## Build & Flash (PlatformIO)
 
 ```powershell

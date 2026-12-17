@@ -53,6 +53,8 @@ lv_obj_t *s_dinoFactLabel = nullptr;
 lv_obj_t *s_scanBar = nullptr;
 lv_obj_t *s_scanStatusLabel = nullptr;
 lv_obj_t *s_roarBtn = nullptr;
+lv_obj_t *s_scanGifOverlay = nullptr;
+lv_obj_t *s_scanGif = nullptr;
 
 // Tab 3: Settings & Lab
 lv_obj_t *s_brightValLabel = nullptr;
@@ -70,6 +72,7 @@ std::vector<DinoEntry> s_dinosaurs;
 std::vector<char *> s_dinoOwnedStrings;
 uint8_t *s_dinoPngData = nullptr;
 lv_draw_buf_t *s_dinoPngDrawBuf = nullptr;
+uint8_t *s_dinoGifData = nullptr;
 char s_sdStatusText[96] = "SD Card: checking...";
 volatile bool s_sdLoaderFinished = false;
 volatile bool s_sdUiRefreshPending = false;
@@ -114,6 +117,7 @@ void gizmoUiInit(const GizmoSettings &initialSettings, const GizmoCallbacks &cal
     buildShrinkTab(s_tabContainers[1]);
     buildScannerTab(s_tabContainers[2]);
     buildSettingsTab(s_tabContainers[3]);
+    buildScanGifOverlay();
 
     gizmoUiSwitchTab(GizmoTab::WATCH);
 }

@@ -83,9 +83,11 @@ void triggerShrink(bool shrink) {
 }
 
 void triggerDinoScan() {
+    gizmoAudioPlay(SoundId::RADAR_PING);
+    if (playDinoScanGif()) return;
+
     lv_label_set_text(s_scanStatusLabel, "SCANNING ERA SIGNATURES...");
     lv_obj_set_style_text_color(s_scanStatusLabel, lv_color_hex(COL_GIZMO_CYAN), 0);
-    gizmoAudioPlay(SoundId::RADAR_PING);
 
     lv_anim_t a;
     lv_anim_init(&a);
@@ -95,6 +97,46 @@ void triggerDinoScan() {
     lv_anim_set_duration(&a, 650);
     lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
     lv_anim_start(&a);
+}
+
+bool playDinoScanGif() {
+    if (!g_sdCardMounted || !s_sdLoaderFinished || !s_scanGifOverlay || !s_scanGif) {
+        return false;
+    }
+
+    const DinoEntry &d = dinoAt(s_dinoIdx);
+    char gifPath[64];
+    snprintf(gifPath, sizeof(gifPath), "/dino/%s.gif", d.id);
+
+    size_t gifSize = 0;
+    char gifStatus[96] = {};
+    uint8_t *gifData = readSdFileBounded(
+        gifPath, 4 * 1024 * 1024, 2500,
+        &gifSize, gifStatus, sizeof(gifStatus));
+    if (!gifData) return false;
+
+    uint8_t *oldGifData = s_dinoGifData;
+    s_dinoGifData = gifData;
+
+    lv_image_dsc_t gifDsc = {};
+    gifDsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    gifDsc.data_size = gifSize;
+    gifDsc.data = gifData;
+
+    lv_gif_set_src(s_scanGif, &gifDsc);
+    if (!lv_gif_is_loaded(s_scanGif)) {
+        heap_caps_free(gifData);
+        s_dinoGifData = nullptr;
+        if (oldGifData) heap_caps_free(oldGifData);
+        return false;
+    }
+
+    lv_gif_restart(s_scanGif);
+    lv_gif_set_loop_count(s_scanGif, 1);
+    lv_obj_remove_flag(s_scanGifOverlay, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_scanGifOverlay);
+    if (oldGifData) heap_caps_free(oldGifData);
+    return true;
 }
 
 void triggerCurrentDinoRoar() {
@@ -167,6 +209,17 @@ void onScanClick(lv_event_t *e) {
 void onRoarClick(lv_event_t *e) {
     (void)e;
     triggerCurrentDinoRoar();
+}
+
+void onScanGifReady(lv_event_t *e) {
+    (void)e;
+    lv_obj_add_flag(s_scanGifOverlay, LV_OBJ_FLAG_HIDDEN);
+}
+
+void onScanGifOverlayClick(lv_event_t *e) {
+    (void)e;
+    lv_gif_pause(s_scanGif);
+    lv_obj_add_flag(s_scanGifOverlay, LV_OBJ_FLAG_HIDDEN);
 }
 
 void onBrightnessChanged(lv_event_t *e) {

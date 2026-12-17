@@ -59,6 +59,8 @@ extern lv_obj_t *s_dinoFactLabel;
 extern lv_obj_t *s_scanBar;
 extern lv_obj_t *s_scanStatusLabel;
 extern lv_obj_t *s_roarBtn;
+extern lv_obj_t *s_scanGifOverlay;
+extern lv_obj_t *s_scanGif;
 
 extern lv_obj_t *s_brightValLabel;
 extern lv_obj_t *s_volValLabel;
@@ -75,6 +77,7 @@ extern std::vector<DinoEntry> s_dinosaurs;
 extern std::vector<char *> s_dinoOwnedStrings;
 extern uint8_t *s_dinoPngData;
 extern lv_draw_buf_t *s_dinoPngDrawBuf;
+extern uint8_t *s_dinoGifData;
 extern char s_sdStatusText[96];
 extern volatile bool s_sdLoaderFinished;
 extern volatile bool s_sdUiRefreshPending;
@@ -92,6 +95,7 @@ void updateSizeBadges();
 void triggerShrink(bool shrink);
 void triggerDinoScan();
 void triggerCurrentDinoRoar();
+bool playDinoScanGif();
 
 void onDockBtnClick(lv_event_t *e);
 void onMuteClick(lv_event_t *e);
@@ -103,6 +107,8 @@ void onPrevDinoClick(lv_event_t *e);
 void onNextDinoClick(lv_event_t *e);
 void onScanClick(lv_event_t *e);
 void onRoarClick(lv_event_t *e);
+void onScanGifReady(lv_event_t *e);
+void onScanGifOverlayClick(lv_event_t *e);
 void onBrightnessChanged(lv_event_t *e);
 void onVolumeChanged(lv_event_t *e);
 void onSleepCycleClick(lv_event_t *e);
@@ -124,5 +130,6 @@ void buildWatchTab(lv_obj_t *parent);
 void buildShrinkTab(lv_obj_t *parent);
 void buildScannerTab(lv_obj_t *parent);
 void buildSettingsTab(lv_obj_t *parent);
+void buildScanGifOverlay();
 
 } // namespace gizmo_ui_internal

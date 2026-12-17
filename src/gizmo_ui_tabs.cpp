@@ -530,6 +530,29 @@ void buildScannerTab(lv_obj_t *parent) {
     updateDinoCard();
 }
 
+void buildScanGifOverlay() {
+    s_scanGifOverlay = lv_obj_create(s_root);
+    lv_obj_set_pos(s_scanGifOverlay, 0, 0);
+    lv_obj_set_size(s_scanGifOverlay, GIZMO_SCREEN_W, GIZMO_SCREEN_H);
+    lv_obj_set_style_bg_color(s_scanGifOverlay, lv_color_hex(COL_BG_DEEP), 0);
+    lv_obj_set_style_bg_opa(s_scanGifOverlay, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_scanGifOverlay, 0, 0);
+    lv_obj_set_style_pad_all(s_scanGifOverlay, 0, 0);
+    lv_obj_set_style_radius(s_scanGifOverlay, 0, 0);
+    lv_obj_remove_flag(s_scanGifOverlay, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(s_scanGifOverlay, onScanGifOverlayClick,
+                        LV_EVENT_CLICKED, nullptr);
+
+    s_scanGif = lv_gif_create(s_scanGifOverlay);
+    lv_obj_set_size(s_scanGif, GIZMO_SCREEN_W, GIZMO_SCREEN_H);
+    lv_obj_center(s_scanGif);
+    lv_image_set_inner_align(s_scanGif, LV_IMAGE_ALIGN_STRETCH);
+    lv_obj_add_event_cb(s_scanGif, onScanGifReady, LV_EVENT_READY, nullptr);
+
+    lv_obj_add_flag(s_scanGifOverlay, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_scanGifOverlay);
+}
+
 
 
 void buildSettingsTab(lv_obj_t *parent) {
