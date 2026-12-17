@@ -73,8 +73,8 @@ extern bool s_powerOffConfirmed;
 
 extern std::vector<DinoEntry> s_dinosaurs;
 extern std::vector<char *> s_dinoOwnedStrings;
-extern lv_image_dsc_t s_dinoPngDsc;
 extern uint8_t *s_dinoPngData;
+extern lv_draw_buf_t *s_dinoPngDrawBuf;
 extern char s_sdStatusText[96];
 extern volatile bool s_sdLoaderFinished;
 extern volatile bool s_sdUiRefreshPending;

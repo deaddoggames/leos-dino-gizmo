@@ -68,8 +68,8 @@ bool s_powerOffConfirmed = false;
 
 std::vector<DinoEntry> s_dinosaurs;
 std::vector<char *> s_dinoOwnedStrings;
-lv_image_dsc_t s_dinoPngDsc = {};
 uint8_t *s_dinoPngData = nullptr;
+lv_draw_buf_t *s_dinoPngDrawBuf = nullptr;
 char s_sdStatusText[96] = "SD Card: checking...";
 volatile bool s_sdLoaderFinished = false;
 volatile bool s_sdUiRefreshPending = false;

@@ -1,4 +1,5 @@
 #include "gizmo_ui_internal.h"
+#include "gizmo_png_decode.h"
 
 namespace gizmo_ui_internal {
 
@@ -76,15 +77,35 @@ void updateDinoCard() {
         if (imageData) {
             if (s_dinoPngData) heap_caps_free(s_dinoPngData);
             s_dinoPngData = imageData;
-            s_dinoPngDsc = {};
-            s_dinoPngDsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-            s_dinoPngDsc.header.cf = LV_COLOR_FORMAT_UNKNOWN;
-            s_dinoPngDsc.data_size = imageSize;
-            s_dinoPngDsc.data = s_dinoPngData;
-            lv_image_cache_drop(&s_dinoPngDsc);
-            lv_image_set_src(s_dinoImage, &s_dinoPngDsc);
-            lv_obj_remove_flag(s_dinoImage, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(s_dinoMonogram, LV_OBJ_FLAG_HIDDEN);
+            void *decodedDrawBuf = nullptr;
+            uint32_t rawWidth = 0;
+            uint32_t rawHeight = 0;
+            uint32_t rawError = gizmoPngDecodeDrawBuf(
+                s_dinoPngData, imageSize,
+                &decodedDrawBuf, &rawWidth, &rawHeight);
+            if (rawError == 0 && decodedDrawBuf) {
+                if (s_dinoPngDrawBuf) lv_draw_buf_destroy(s_dinoPngDrawBuf);
+                s_dinoPngDrawBuf =
+                    reinterpret_cast<lv_draw_buf_t *>(decodedDrawBuf);
+                decodedDrawBuf = nullptr;
+                size_t pixelCount = static_cast<size_t>(rawWidth) *
+                                    static_cast<size_t>(rawHeight);
+                lv_color32_t *pixels =
+                    reinterpret_cast<lv_color32_t *>(s_dinoPngDrawBuf->data);
+                for (size_t i = 0; i < pixelCount; ++i) {
+                    uint8_t red = pixels[i].red;
+                    pixels[i].red = pixels[i].blue;
+                    pixels[i].blue = red;
+                }
+                lv_image_set_src(s_dinoImage, s_dinoPngDrawBuf);
+                lv_obj_remove_flag(s_dinoImage, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_add_flag(s_dinoMonogram, LV_OBJ_FLAG_HIDDEN);
+            } else {
+                Serial.printf("PNG decode failed: error=%u\n", rawError);
+                lv_obj_add_flag(s_dinoImage, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_remove_flag(s_dinoMonogram, LV_OBJ_FLAG_HIDDEN);
+            }
+            if (decodedDrawBuf) gizmoPngFreeDrawBuf(decodedDrawBuf);
         } else {
             lv_obj_add_flag(s_dinoImage, LV_OBJ_FLAG_HIDDEN);
             lv_obj_remove_flag(s_dinoMonogram, LV_OBJ_FLAG_HIDDEN);
